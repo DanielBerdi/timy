@@ -3,16 +3,18 @@ import { useCallback, useSyncExternalStore } from "react";
 import { type RangeState, rangeOf, switchMode, stepRange, type RangeMode } from "./range.ts";
 import { today } from "./time.ts";
 
-/** Filters shared by Calendar, Timesheet and Reports: the date range and the hidden customers. */
-export type Filters = RangeState & { hidden: number[] };
+/** Filters shared by Calendar, Timesheet and Reports: the date range plus selected customers / projects (empty = all). */
+export type Filters = RangeState & { customers: number[]; projects: number[] };
 
 const KEY = "timy-filters";
 
 function defaults(): Filters {
   const mobile = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
   const t = today();
-  return { mode: mobile ? "day" : "week", anchor: t, customFrom: t, customTo: t, hidden: [] };
+  return { mode: mobile ? "day" : "week", anchor: t, customFrom: t, customTo: t, customers: [], projects: [] };
 }
+
+const ints = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x)) : []);
 
 function load(): Filters {
   const d = defaults();
@@ -26,7 +28,8 @@ function load(): Filters {
       anchor: dateOk(p.anchor) ? p.anchor : d.anchor,
       customFrom: dateOk(p.customFrom) ? p.customFrom : d.customFrom,
       customTo: dateOk(p.customTo) ? p.customTo : d.customTo,
-      hidden: Array.isArray(p.hidden) ? p.hidden.filter((x): x is number => Number.isInteger(x)) : [],
+      customers: ints(p.customers),
+      projects: ints(p.projects),
     };
   } catch { return d; }
 }
@@ -51,7 +54,7 @@ function subscribe(cb: () => void) {
   return () => { listeners.delete(cb); window.removeEventListener("storage", onStorage); };
 }
 
-const SERVER: Filters = { mode: "week", anchor: "1970-01-01", customFrom: "1970-01-01", customTo: "1970-01-01", hidden: [] };
+const SERVER: Filters = { mode: "week", anchor: "1970-01-01", customFrom: "1970-01-01", customTo: "1970-01-01", customers: [], projects: [] };
 
 export function useFilters() {
   const f = useSyncExternalStore(subscribe, get, () => SERVER);
@@ -64,11 +67,18 @@ export function useFilters() {
     goToday: useCallback(() => { const t = today(); set({ ...get(), anchor: t, ...(get().mode === "custom" ? { customFrom: t, customTo: t } : {}) }); }, []),
     setAnchor: useCallback((d: string) => set({ ...get(), anchor: d }), []),
     setCustom: useCallback((from: string, to: string) => set({ ...get(), mode: "custom", customFrom: from, customTo: to }), []),
-    toggleCustomer: useCallback((id: number) => {
-      const h = new Set(get().hidden);
-      if (h.has(id)) h.delete(id); else h.add(id);
-      set({ ...get(), hidden: [...h] });
+    /** Replace both selections at once (e.g. dropping projects of customers that were deselected). */
+    setSelection: useCallback((customers: number[], projects: number[]) => set({ ...get(), customers, projects }), []),
+    /** Legend chips: from "all", a click isolates that customer; afterwards it toggles membership. */
+    toggleCustomer: useCallback((id: number, projectsOf?: (customerId: number) => number[]) => {
+      const cur = get();
+      const next = new Set(cur.customers);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      const customers = [...next];
+      // keep only projects that still belong to a selected customer (if a customer filter is active)
+      const projects = customers.length && projectsOf ? cur.projects.filter((p) => customers.some((c) => projectsOf(c).includes(p))) : cur.projects;
+      set({ ...cur, customers, projects });
     }, []),
-    showAll: useCallback(() => set({ ...get(), hidden: [] }), []),
+    clearFilters: useCallback(() => set({ ...get(), customers: [], projects: [] }), []),
   };
 }

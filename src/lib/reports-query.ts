@@ -12,14 +12,16 @@ export async function reportEntries<T = ReportRow & Record<string, unknown>>(req
   if (!DATE.test(from) || !DATE.test(to)) throw new HttpError(400, "from/to required");
   const where = ["e.date >= @from", "e.date <= @to", "e.timer_started_at IS NULL"];
   const params: Record<string, string | number> = { from, to };
-  if (q.get("customer_id")) { where.push("c.id = @customer_id"); params.customer_id = Number(q.get("customer_id")); }
-  if (q.get("project_id")) { where.push("p.id = @project_id"); params.project_id = Number(q.get("project_id")); }
-  // customers the user has hidden in the shared filter (comma-separated ids)
-  const exclude = (q.get("exclude_customers") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
-  if (exclude.length) {
-    where.push(`c.id NOT IN (${exclude.map((_, i) => `@x${i}`).join(",")})`);
-    exclude.forEach((id, i) => { params[`x${i}`] = id; });
-  }
+  const ids = (name: string) => (q.get(name) ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const inList = (col: string, key: string, list: number[]) => {
+    where.push(`${col} IN (${list.map((_, i) => `@${key}${i}`).join(",")})`);
+    list.forEach((id, i) => { params[`${key}${i}`] = id; });
+  };
+  // multi-select filters (comma-separated ids); the single-id forms still work
+  const customers = [...ids("customer_ids"), ...ids("customer_id")];
+  const projects = [...ids("project_ids"), ...ids("project_id")];
+  if (customers.length) inList("c.id", "c", customers);
+  if (projects.length) inList("p.id", "p", projects);
   if (q.get("billable") === "1") where.push("e.billable = 1 AND p.billable = 1");
   if (q.get("billable") === "0") where.push("(e.billable = 0 OR p.billable = 0)");
   const entries = await db.all<T>(`${ENTRY_SELECT} WHERE ${where.join(" AND ")} ORDER BY e.date, e.start_time IS NULL, e.start_time, e.id`, params);

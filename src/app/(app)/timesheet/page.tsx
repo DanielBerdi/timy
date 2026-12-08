@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import CustomerChips, { type Chip } from "@/components/CustomerChips";
+import FilterBar from "@/components/FilterBar";
 import EntryRow from "@/components/EntryRow";
 import TimeInput from "@/components/TimeInput";
 import { api, lastProject, projectLabel, rememberProject, type Entry, type Project, totalsByCurrency, useApi, useProjects } from "@/lib/client";
+import { legendMinutes, select } from "@/lib/entry-filter";
 import { useFilters } from "@/lib/filters";
 import { isValidRange } from "@/lib/range";
 
@@ -15,16 +16,9 @@ export default function Timesheet() {
   const { mode, from, to, anchor } = f;
   const validRange = isValidRange(from, to);
   const { data: allEntries, error, reload } = useApi<Entry[]>(validRange ? `/api/entries?from=${from}&to=${to}` : null);
-  const entries = useMemo(() => (allEntries ? allEntries.filter((e) => !f.hidden.includes(e.customer_id)) : null), [allEntries, f.hidden]);
-  const chips = useMemo(() => {
-    const m = new Map<number, Chip>();
-    for (const e of allEntries ?? []) {
-      const c = m.get(e.customer_id) ?? { id: e.customer_id, name: e.customer_name, color: e.color, minutes: 0 };
-      c.minutes = (c.minutes ?? 0) + e.duration_min;
-      m.set(e.customer_id, c);
-    }
-    return [...m.values()].sort((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0));
-  }, [allEntries]);
+  const sel = useMemo(() => ({ customers: f.customers, projects: f.projects }), [f.customers, f.projects]);
+  const entries = useMemo(() => (allEntries ? select(allEntries, sel, from, to) : null), [allEntries, sel, from, to]);
+  const chips = useMemo(() => legendMinutes(allEntries ?? [], sel, from, to), [allEntries, sel, from, to]);
   const { data: projects } = useProjects();
   const [err, setErr] = useState("");
 
@@ -67,7 +61,7 @@ export default function Timesheet() {
           {Object.entries(totals).map(([c, v]) => <span key={c} className="ml-3 text-slate-600">{money(v, c)}</span>)}
         </div>
       </div>
-      <CustomerChips items={chips} hidden={f.hidden} onToggle={f.toggleCustomer} onShowAll={f.showAll} />
+      <FilterBar legend={chips} />
       {!validRange && <p className="rounded bg-amber-50 p-2 text-sm text-amber-800">Choose a valid range (start before end, up to 400 days).</p>}
       {(error || err) && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error || err}</p>}
 

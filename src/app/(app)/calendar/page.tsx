@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import CustomerChips from "@/components/CustomerChips";
+import FilterBar from "@/components/FilterBar";
 import TimeInput from "@/components/TimeInput";
+import { legendMinutes, select } from "@/lib/entry-filter";
 import { useFilters } from "@/lib/filters";
 import { api, ApiError, lastProject, projectLabel, rememberProject, type Entry, type Project, useApi, useProjects } from "@/lib/client";
 import { addDays, addMonths, dow, durationBetween, endTime, endOfMonth, formatDate, formatDuration, layoutOverlaps, minToTime, monthGrid, parseDuration, rangeFromDrag, startOfMonth, startOfWeek, timeToMin, today, weekDays } from "@/lib/time";
@@ -18,17 +19,11 @@ export default function Calendar() {
   const days = view === "day" ? [anchor] : view === "week" ? weekDays(anchor) : monthGrid(anchor).flat();
   const from = days[0], to = days[days.length - 1];
   const { data: allEntries, reload } = useApi<Entry[]>(`/api/entries?from=${from}&to=${to}`);
-  const hidden = useMemo(() => new Set(f.hidden), [f.hidden]);
-  const entries = useMemo(() => (allEntries ?? []).filter((e) => !hidden.has(e.customer_id)), [allEntries, hidden]);
-  const legend = useMemo(() => {
-    const m = new Map<number, { id: number; name: string; color: string; minutes: number }>();
-    for (const e of allEntries ?? []) {
-      const x = m.get(e.customer_id) ?? { id: e.customer_id, name: e.customer_name, color: e.color, minutes: 0 };
-      x.minutes += e.duration_min;
-      m.set(e.customer_id, x);
-    }
-    return [...m.values()].sort((a, b) => b.minutes - a.minutes);
-  }, [allEntries]);
+  const sel = useMemo(() => ({ customers: f.customers, projects: f.projects }), [f.customers, f.projects]);
+  // the legend and its hours cover the real period (a month view also fetches neighbouring days for the grid)
+  const period = view === "month" ? { from: startOfMonth(anchor), to: endOfMonth(anchor) } : { from, to };
+  const entries = useMemo(() => select(allEntries ?? [], sel), [allEntries, sel]);
+  const legend = useMemo(() => legendMinutes(allEntries ?? [], sel, period.from, period.to), [allEntries, sel, period.from, period.to]);
   const { data: projects } = useProjects();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [importing, setImporting] = useState(false);
@@ -59,7 +54,7 @@ export default function Calendar() {
         </div>
       </div>
 
-      <CustomerChips items={legend} hidden={f.hidden} onToggle={f.toggleCustomer} onShowAll={f.showAll} />
+      <FilterBar legend={legend} />
 
       {view !== "month"
         ? <WeekGrid days={days} entries={entries} onSlot={(d, t) => setDraft(newDraft(d, t))} onRange={(d, t, mins) => setDraft({ ...newDraft(d, t), end: endTime(t, mins), duration: formatDuration(mins) })} onEntry={(e) => setDraft(editDraft(e))} />
@@ -158,9 +153,9 @@ function WeekGrid({ days, entries, onSlot, onRange, onEntry }: { days: string[];
                     }}
                     onPointerDown={(ev) => ev.stopPropagation()} onClick={(ev) => { ev.stopPropagation(); onEntry(e); }}
                     title={`${e.customer_name} / ${e.project_name}\n${e.start_time}–${endTime(e.start_time!, e.duration_min)}\n${e.description}`}>
-                    <div className="truncate font-semibold">{e.customer_name}{h < 34 ? ` · ${e.description || e.project_name}` : ""}</div>
-                    {h >= 34 && <div className="truncate opacity-95">{e.project_name}</div>}
-                    {h >= 52 && e.description && <div className="truncate opacity-80">{e.description}</div>}
+                    {/* what the work was comes first; project and customer are the secondary line */}
+                    <div className={`font-semibold ${h >= 52 ? "line-clamp-2" : "truncate"}`}>{e.description || e.project_name}</div>
+                    {h >= 34 && <div className="truncate opacity-90">{e.project_name} · {e.customer_name}</div>}
                   </button>
                 );
               });
@@ -193,7 +188,7 @@ function Chip({ e, onClick }: { e: Entry; onClick: () => void }) {
   return (
     <button className="flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[11px] hover:bg-slate-100" onClick={(ev) => { ev.stopPropagation(); onClick(); }}>
       <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: e.color }} />
-      <span className="truncate">{formatDuration(e.duration_min)} {e.customer_name} · {e.description || e.project_name}</span>
+      <span className="truncate"><span className="font-semibold">{e.description || e.project_name}</span> <span className="text-slate-500">· {e.project_name} · {e.customer_name} · {formatDuration(e.duration_min)}</span></span>
     </button>
   );
 }

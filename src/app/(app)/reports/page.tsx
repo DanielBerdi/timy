@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import CustomerChips from "@/components/CustomerChips";
+import FilterBar from "@/components/FilterBar";
 import EntryRow from "@/components/EntryRow";
 import { api, type Entry, useApi, useCustomers, useProjects } from "@/lib/client";
 import { useFilters } from "@/lib/filters";
@@ -14,14 +14,12 @@ export default function Reports() {
   // date range and hidden customers are shared with Calendar and Timesheet
   const f = useFilters();
   const { from, to } = f;
-  const [customer, setCustomer] = useState("");
-  const [project, setProject] = useState("");
   const [billable, setBillable] = useState("");
   const [view, setView] = useState<"summary" | "detailed">("summary");
   const [err, setErr] = useState("");
   const { data: customers } = useCustomers();
   const { data: projects } = useProjects();
-  const qs = new URLSearchParams({ from, to, ...(customer && { customer_id: customer }), ...(project && { project_id: project }), ...(billable && { billable }), ...(f.hidden.length && { exclude_customers: f.hidden.join(",") }) });
+  const qs = new URLSearchParams({ from, to, ...(f.customers.length && { customer_ids: f.customers.join(",") }), ...(f.projects.length && { project_ids: f.projects.join(",") }), ...(billable && { billable }) });
   const { data, error, loading, reload } = useApi<Report>(isValidRange(from, to) ? `/api/reports?${qs}` : null);
 
   const allProjects = (projects ?? []).filter((p) => !p.archived);
@@ -30,7 +28,7 @@ export default function Reports() {
   }
   const m = today();
   const lastMonth = addMonths(m, -1);
-  const chips = (customers ?? []).filter((c) => !c.archived || f.hidden.includes(c.id)).map((c) => ({ id: c.id, name: c.name, color: c.color }));
+  const chips = (customers ?? []).filter((c) => !c.archived || f.customers.includes(c.id)).map((c) => ({ id: c.id, name: c.name, color: c.color }));
 
   function exportCsv() {
     if (!data) return;
@@ -58,14 +56,10 @@ export default function Reports() {
           <button className="btn" onClick={() => { f.setMode("month"); f.setAnchor(m); }}>This month</button>
           <button className="btn" onClick={() => { f.setMode("month"); f.setAnchor(lastMonth); }}>Last month</button>
         </div>
-        <div><label className="label">Customer</label>
-          <select className="input" value={customer} onChange={(e) => { setCustomer(e.target.value); setProject(""); }}><option value="">All</option>{customers?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-        <div><label className="label">Project</label>
-          <select className="input" value={project} onChange={(e) => setProject(e.target.value)}><option value="">All</option>{projects?.filter((p) => !customer || String(p.customer_id) === customer).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
         <div><label className="label">Billing</label>
           <select className="input" value={billable} onChange={(e) => setBillable(e.target.value)}><option value="">All</option><option value="1">Billable</option><option value="0">Non-billable</option></select></div>
       </div>
-      <CustomerChips items={chips} hidden={f.hidden} onToggle={f.toggleCustomer} onShowAll={f.showAll} />
+      <FilterBar legend={chips} />
       {(error || err) && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error || err}</p>}
       {loading && !data && <p className="text-sm text-slate-500">Loading…</p>}
       {data && <>
