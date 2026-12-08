@@ -23,4 +23,5 @@ If the OAuth consent screen is in "Testing" mode, add the allowed email as a tes
 1. **Turso** (turso.tech, free tier): `turso db create timy`, then `turso db show timy --url` and `turso db tokens create timy`.
 2. **Vercel**: import this GitHub repo (Hobby plan). Set env vars: `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `ALLOWED_EMAIL`, `APP_TIMEZONE`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`. Pick the Vercel function region closest to your Turso database.
 3. **Google Cloud**: add `https://<your-project>.vercel.app/api/auth/callback/google` as an authorized redirect URI (use a stable production domain, not preview URLs).
-4. Open the site and sign in. Vercel Hobby is for non-commercial use; check their terms for your situation.
+4. Production deploys from the `main` branch (Vercel → Settings → Environments → Production → Branch Tracking); other branches get preview deployments.
+5. Open the site and sign in. Vercel Hobby is for non-commercial use; check their terms for your situation.
