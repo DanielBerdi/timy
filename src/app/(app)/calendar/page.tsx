@@ -280,7 +280,7 @@ function ImportPanel({ from, to, projects, onClose, onImported }: { from: string
 
   useEffect(() => {
     api<GEvent[]>(`/api/gcal/events?from=${from}&to=${to}`)
-      .then((ev) => { setEvents(ev); setPicked(new Set(ev.filter((e) => !e.imported).map((e) => e.id))); })
+      .then((ev) => { setEvents(ev); setPicked(new Set()); }) // nothing is pre-selected: you choose what to import
       .catch((e: ApiError) => { setErr(e.message); setNotConnected(e.code === "not_connected"); });
   }, [from, to]);
 
@@ -296,6 +296,9 @@ function ImportPanel({ from, to, projects, onClose, onImported }: { from: string
       onImported();
     } catch (e) { setErr((e as Error).message); }
   }
+  const selectable = (events ?? []).filter((e) => !e.imported);
+  const allPicked = selectable.length > 0 && selectable.every((e) => picked.has(e.id));
+  const toggleAll = () => setPicked(allPicked ? new Set() : new Set(selectable.map((e) => e.id)));
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   return (
@@ -304,6 +307,12 @@ function ImportPanel({ from, to, projects, onClose, onImported }: { from: string
       {!events && !err && <p className="text-sm text-slate-500">Loading…</p>}
       {events && (
         <div className="space-y-3">
+          {selectable.length > 0 && (
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span>{picked.size} of {selectable.length} selected</span>
+              <button className="text-indigo-600 underline" onClick={toggleAll}>{allPicked ? "Select none" : "Select all"}</button>
+            </div>
+          )}
           <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200">
             {events.map((e) => (
               <label key={e.id} className={`flex items-start gap-2 p-2 text-sm ${e.imported ? "opacity-50" : "cursor-pointer hover:bg-slate-50"}`}>
