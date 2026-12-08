@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 export type Option = { id: number; label: string; group?: string; color?: string };
 
 /** Dropdown with checkboxes. An empty selection means "all". */
-export default function MultiSelect({ label, allLabel, options, selected, onChange }: {
+export default function MultiSelect({ label, allLabel, options, selected, onChange, compact }: {
   label: string;
   allLabel: string;
   options: Option[];
   selected: number[];
   onChange: (ids: number[]) => void;
+  /** narrower button, for the header */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -33,7 +35,7 @@ export default function MultiSelect({ label, allLabel, options, selected, onChan
 
   return (
     <div className="relative" ref={box}>
-      <button type="button" className={`btn min-w-40 justify-between gap-2 ${selected.length ? "border-indigo-400 bg-indigo-50 text-indigo-700" : ""}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={`btn justify-between gap-2 ${compact ? "min-w-0 max-w-[13rem]" : "min-w-40"} ${selected.length ? "border-indigo-400 bg-indigo-50 text-indigo-700" : ""}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="truncate"><span className="text-slate-500">{label}: </span>{summary}</span>
         <span aria-hidden>▾</span>
       </button>

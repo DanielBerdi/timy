@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, lastProject, projectLabel, rememberProject, type Entry, useProjects } from "@/lib/client";
+import { useFilters } from "@/lib/filters";
 
 function elapsed(since: string) {
   const s = Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 1000));
@@ -8,22 +9,35 @@ function elapsed(since: string) {
   return `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`;
 }
 
+/**
+ * Timer. The project comes from the header project filter: exactly one selected project starts
+ * straight away; none or several ask you to pick one first.
+ */
 export default function TimerBar() {
+  const f = useFilters();
   const { data: projects } = useProjects();
   const [running, setRunning] = useState<Entry | null>(null);
-  const [projectId, setProjectId] = useState("");
   const [desc, setDesc] = useState("");
+  const [choosing, setChoosing] = useState(false);
   const [, tick] = useState(0);
   const [err, setErr] = useState("");
 
-  useEffect(() => { const l = lastProject(); if (l && projects?.some((p) => String(p.id) === l && !p.archived)) setProjectId((cur) => cur || l); }, [projects]);
   useEffect(() => { api<Entry | null>("/api/timer").then(setRunning).catch(() => {}); }, []);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
 
-  async function start() {
+  const active = useMemo(() => (projects ?? []).filter((p) => !p.archived), [projects]);
+  // candidates for the picker: the selected projects, else everything allowed by the customer filter
+  const candidates = useMemo(() => {
+    if (f.projects.length) return active.filter((p) => f.projects.includes(p.id));
+    if (f.customers.length) return active.filter((p) => f.customers.includes(p.customer_id));
+    return active;
+  }, [active, f.projects, f.customers]);
+  const single = f.projects.length === 1 ? active.find((p) => p.id === f.projects[0]) : undefined;
+
+  async function start(projectId: number) {
     try {
-      setErr(""); rememberProject(projectId);
-      setRunning(await api<Entry>("/api/timer/start", "POST", { project_id: Number(projectId), description: desc }));
+      setErr(""); setChoosing(false); rememberProject(projectId);
+      setRunning(await api<Entry>("/api/timer/start", "POST", { project_id: projectId, description: desc }));
       setDesc("");
     } catch (e) { setErr((e as Error).message); }
   }
@@ -43,14 +57,21 @@ export default function TimerBar() {
       </div>
     );
   }
+
+  const last = lastProject();
   return (
     <div className="flex w-full items-center gap-2 md:w-auto" title={err}>
-      <input className="input min-w-0 flex-1 md:w-40 md:flex-none" placeholder="What are you doing?" value={desc} onChange={(e) => setDesc(e.target.value)} />
-      <select className="input min-w-0 flex-1 md:w-48 md:flex-none" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-        <option value="">Project…</option>
-        {projects?.filter((p) => !p.archived).map((p) => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
-      </select>
-      <button className="btn btn-primary" disabled={!projectId} onClick={start}>Start</button>
+      <input className="input min-w-0 flex-1 md:w-48 md:flex-none" placeholder={single ? `Start on ${single.name}…` : "What are you doing?"} value={desc} onChange={(e) => setDesc(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") { if (single) start(single.id); else setChoosing(true); } }} />
+      {choosing ? (
+        <select className="input w-44" autoFocus defaultValue="" onChange={(e) => e.target.value && start(Number(e.target.value))} onBlur={() => setChoosing(false)}>
+          <option value="">Pick a project…</option>
+          {[...candidates].sort((a, b) => Number(String(b.id) === last) - Number(String(a.id) === last)).map((p) => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
+        </select>
+      ) : (
+        <button className="btn btn-primary" disabled={candidates.length === 0} title={single ? `Start timer on ${projectLabel(single)}` : "Pick the project when you start (or select one in the Projects filter)"}
+          onClick={() => (single ? start(single.id) : setChoosing(true))}>Start</button>
+      )}
     </div>
   );
 }
