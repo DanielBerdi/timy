@@ -1,15 +1,19 @@
 "use client";
 import { useState } from "react";
+import CustomerChips from "@/components/CustomerChips";
 import EntryRow from "@/components/EntryRow";
 import { api, type Entry, useApi, useCustomers, useProjects } from "@/lib/client";
+import { useFilters } from "@/lib/filters";
+import { isValidRange } from "@/lib/range";
 import { type Bucket, toCsv } from "@/lib/reports";
-import { addDays, addMonths, endOfMonth, formatDate, formatDuration, hours, money, startOfMonth, startOfWeek, today } from "@/lib/time";
+import { addMonths, formatDate, formatDuration, hours, money, today } from "@/lib/time";
 
 type Report = { entries: Entry[]; total: Bucket; byCustomer: Bucket[]; byProject: Bucket[]; byDay: Bucket[] };
 
 export default function Reports() {
-  const [from, setFrom] = useState(startOfMonth(today()));
-  const [to, setTo] = useState(endOfMonth(today()));
+  // date range and hidden customers are shared with Calendar and Timesheet
+  const f = useFilters();
+  const { from, to } = f;
   const [customer, setCustomer] = useState("");
   const [project, setProject] = useState("");
   const [billable, setBillable] = useState("");
@@ -17,16 +21,16 @@ export default function Reports() {
   const [err, setErr] = useState("");
   const { data: customers } = useCustomers();
   const { data: projects } = useProjects();
-  const qs = new URLSearchParams({ from, to, ...(customer && { customer_id: customer }), ...(project && { project_id: project }), ...(billable && { billable }) });
-  const { data, error, loading, reload } = useApi<Report>(from && to ? `/api/reports?${qs}` : null);
+  const qs = new URLSearchParams({ from, to, ...(customer && { customer_id: customer }), ...(project && { project_id: project }), ...(billable && { billable }), ...(f.hidden.length && { exclude_customers: f.hidden.join(",") }) });
+  const { data, error, loading, reload } = useApi<Report>(isValidRange(from, to) ? `/api/reports?${qs}` : null);
 
   const allProjects = (projects ?? []).filter((p) => !p.archived);
   async function save(fn: () => Promise<unknown>) {
     try { setErr(""); await fn(); await reload(); } catch (e) { setErr((e as Error).message); }
   }
-  const preset = (f: string, t: string) => { setFrom(f); setTo(t); };
   const m = today();
   const lastMonth = addMonths(m, -1);
+  const chips = (customers ?? []).filter((c) => !c.archived || f.hidden.includes(c.id)).map((c) => ({ id: c.id, name: c.name, color: c.color }));
 
   function exportCsv() {
     if (!data) return;
@@ -47,12 +51,12 @@ export default function Reports() {
         <button className="btn ml-auto" disabled={!data?.entries.length} onClick={exportCsv}>Export CSV</button>
         <a className={`btn btn-primary ${data?.entries.length ? "" : "pointer-events-none opacity-50"}`} href={`/api/reports/export?${qs}`} download>Export Excel</a></div>
       <div className="card flex flex-wrap items-end gap-3 p-3">
-        <div><label className="label">From</label><input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div><label className="label">To</label><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        <div><label className="label">From</label><input className="input" type="date" value={from} onChange={(e) => f.setCustom(e.target.value, to)} /></div>
+        <div><label className="label">To</label><input className="input" type="date" value={to} onChange={(e) => f.setCustom(from, e.target.value)} /></div>
         <div className="flex gap-1">
-          <button className="btn" onClick={() => preset(startOfWeek(m), addDays(startOfWeek(m), 6))}>This week</button>
-          <button className="btn" onClick={() => preset(startOfMonth(m), endOfMonth(m))}>This month</button>
-          <button className="btn" onClick={() => preset(startOfMonth(lastMonth), endOfMonth(lastMonth))}>Last month</button>
+          <button className="btn" onClick={() => { f.setMode("week"); f.setAnchor(m); }}>This week</button>
+          <button className="btn" onClick={() => { f.setMode("month"); f.setAnchor(m); }}>This month</button>
+          <button className="btn" onClick={() => { f.setMode("month"); f.setAnchor(lastMonth); }}>Last month</button>
         </div>
         <div><label className="label">Customer</label>
           <select className="input" value={customer} onChange={(e) => { setCustomer(e.target.value); setProject(""); }}><option value="">All</option>{customers?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
@@ -61,6 +65,7 @@ export default function Reports() {
         <div><label className="label">Billing</label>
           <select className="input" value={billable} onChange={(e) => setBillable(e.target.value)}><option value="">All</option><option value="1">Billable</option><option value="0">Non-billable</option></select></div>
       </div>
+      <CustomerChips items={chips} hidden={f.hidden} onToggle={f.toggleCustomer} onShowAll={f.showAll} />
       {(error || err) && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error || err}</p>}
       {loading && !data && <p className="text-sm text-slate-500">Loading…</p>}
       {data && <>

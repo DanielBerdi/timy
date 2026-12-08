@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import CustomerChips from "@/components/CustomerChips";
 import TimeInput from "@/components/TimeInput";
+import { useFilters } from "@/lib/filters";
 import { api, ApiError, lastProject, projectLabel, rememberProject, type Entry, type Project, useApi, useProjects } from "@/lib/client";
 import { addDays, addMonths, dow, durationBetween, endTime, endOfMonth, formatDate, formatDuration, layoutOverlaps, minToTime, monthGrid, parseDuration, rangeFromDrag, startOfMonth, startOfWeek, timeToMin, today, weekDays } from "@/lib/time";
 
@@ -9,13 +11,14 @@ type Draft = { id?: number; date: string; start: string; end: string; duration: 
 type GEvent = { id: string; title: string; date: string; start_time: string; duration_min: number; imported: boolean };
 
 export default function Calendar() {
-  const [view, setView] = useState<"day" | "week" | "month">("week");
-  useEffect(() => { if (window.matchMedia("(max-width: 767px)").matches) setView("day"); }, []);
-  const [anchor, setAnchor] = useState(today());
+  const f = useFilters();
+  // a custom range (set on Timesheet / Reports) is shown here as the week it starts in
+  const view = f.mode === "custom" ? "week" : f.mode;
+  const anchor = f.mode === "custom" ? f.customFrom : f.anchor;
   const days = view === "day" ? [anchor] : view === "week" ? weekDays(anchor) : monthGrid(anchor).flat();
   const from = days[0], to = days[days.length - 1];
   const { data: allEntries, reload } = useApi<Entry[]>(`/api/entries?from=${from}&to=${to}`);
-  const [hidden, setHidden] = useState<Set<number>>(new Set());
+  const hidden = useMemo(() => new Set(f.hidden), [f.hidden]);
   const entries = useMemo(() => (allEntries ?? []).filter((e) => !hidden.has(e.customer_id)), [allEntries, hidden]);
   const legend = useMemo(() => {
     const m = new Map<number, { id: number; name: string; color: string; minutes: number }>();
@@ -33,7 +36,8 @@ export default function Calendar() {
 
   useEffect(() => { window.addEventListener("entries-changed", reload); return () => window.removeEventListener("entries-changed", reload); }, [reload]);
 
-  const step = (n: number) => setAnchor(view === "day" ? addDays(anchor, n) : view === "week" ? addDays(anchor, 7 * n) : addMonths(anchor, n));
+  const setView = (v: "day" | "week" | "month") => f.setMode(v);
+  const step = (n: number) => { if (f.mode === "custom") f.setMode("week"); f.step(n); };
   const title = view === "day" ? formatDate(anchor, { weekday: "long", day: "numeric", month: "short" }) : view === "week" ? `${formatDate(from)} – ${formatDate(to)}` : formatDate(startOfMonth(anchor), { month: "long", year: "numeric" });
   const newDraft = (date: string, start = "09:00"): Draft => ({ date, start, end: endTime(start, 60), duration: "1:00", project: active.some((p) => String(p.id) === lastProject()) ? lastProject() : "", description: "", billable: true });
   const editDraft = (e: Entry): Draft => ({ id: e.id, date: e.date, start: e.start_time ?? "", end: e.start_time ? endTime(e.start_time, e.duration_min) : "", duration: formatDuration(e.duration_min), project: String(e.project_id), description: e.description, billable: !!e.billable });
@@ -43,7 +47,7 @@ export default function Calendar() {
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-4 text-xl font-semibold">Calendar</h1>
         <button className="btn" onClick={() => step(-1)}>←</button>
-        <button className="btn" onClick={() => setAnchor(today())}>Today</button>
+        <button className="btn" onClick={() => { if (f.mode === "custom") f.setMode("week"); f.goToday(); }}>Today</button>
         <button className="btn" onClick={() => step(1)}>→</button>
         <span className="text-sm font-medium text-slate-700">{title}</span>
         <div className="flex flex-wrap gap-2 md:ml-auto">
@@ -55,22 +59,7 @@ export default function Calendar() {
         </div>
       </div>
 
-      {legend.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-sm" aria-label="Customer legend">
-          <span className="text-xs text-slate-500">Customers (click to hide / show):</span>
-          {legend.map((c) => {
-            const off = hidden.has(c.id);
-            return (
-              <button key={c.id} onClick={() => setHidden((h) => { const n = new Set(h); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })}
-                className={`inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100 ${off ? "opacity-40 line-through" : ""}`}>
-                <span className="h-3 w-3 rounded-full" style={{ background: c.color }} />
-                <span className="font-medium">{c.name}</span>
-                <span className="text-xs text-slate-500">{formatDuration(c.minutes)} h</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <CustomerChips items={legend} hidden={f.hidden} onToggle={f.toggleCustomer} onShowAll={f.showAll} />
 
       {view !== "month"
         ? <WeekGrid days={days} entries={entries} onSlot={(d, t) => setDraft(newDraft(d, t))} onRange={(d, t, mins) => setDraft({ ...newDraft(d, t), end: endTime(t, mins), duration: formatDuration(mins) })} onEntry={(e) => setDraft(editDraft(e))} />

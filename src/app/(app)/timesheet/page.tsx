@@ -1,32 +1,30 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import CustomerChips, { type Chip } from "@/components/CustomerChips";
 import EntryRow from "@/components/EntryRow";
 import TimeInput from "@/components/TimeInput";
 import { api, lastProject, projectLabel, rememberProject, type Entry, type Project, totalsByCurrency, useApi, useProjects } from "@/lib/client";
-import { addDays, durationBetween, endTime, addMonths, endOfMonth, formatDate, formatDuration, money, parseDuration, startOfMonth, startOfWeek, today } from "@/lib/time";
-
-type Mode = "week" | "month" | "custom";
+import { useFilters } from "@/lib/filters";
+import { isValidRange } from "@/lib/range";
 
 function dayDiff(a: string, b: string) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); }
+import { addDays, durationBetween, endTime, formatDate, formatDuration, money, parseDuration, today } from "@/lib/time";
 
 export default function Timesheet() {
-  const [mode, setModeState] = useState<Mode>("week");
-  const [anchor, setAnchor] = useState(today());
-  const [customFrom, setCustomFrom] = useState(startOfMonth(today()));
-  const [customTo, setCustomTo] = useState(today());
-  useEffect(() => { try { const m = localStorage.getItem("timesheet-mode"); if (m === "week" || m === "month" || m === "custom") setModeState(m); } catch {} }, []);
-  const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem("timesheet-mode", m); } catch {} };
-
-  const from = mode === "week" ? startOfWeek(anchor) : mode === "month" ? startOfMonth(anchor) : customFrom;
-  const to = mode === "week" ? addDays(from, 6) : mode === "month" ? endOfMonth(anchor) : customTo;
-  const validRange = !!from && !!to && from <= to && dayDiff(from, to) <= 400;
-  const { data: entries, error, reload } = useApi<Entry[]>(validRange ? `/api/entries?from=${from}&to=${to}` : null);
-  const step = (n: number) => {
-    if (mode === "week") setAnchor(addDays(from, 7 * n));
-    else if (mode === "month") setAnchor(addMonths(anchor, n));
-    else if (validRange) { const len = dayDiff(from, to) + 1; setCustomFrom(addDays(from, len * n)); setCustomTo(addDays(to, len * n)); }
-  };
-  const goToday = () => { setAnchor(today()); if (mode === "custom") { setCustomFrom(startOfMonth(today())); setCustomTo(today()); } };
+  const f = useFilters();
+  const { mode, from, to, anchor } = f;
+  const validRange = isValidRange(from, to);
+  const { data: allEntries, error, reload } = useApi<Entry[]>(validRange ? `/api/entries?from=${from}&to=${to}` : null);
+  const entries = useMemo(() => (allEntries ? allEntries.filter((e) => !f.hidden.includes(e.customer_id)) : null), [allEntries, f.hidden]);
+  const chips = useMemo(() => {
+    const m = new Map<number, Chip>();
+    for (const e of allEntries ?? []) {
+      const c = m.get(e.customer_id) ?? { id: e.customer_id, name: e.customer_name, color: e.color, minutes: 0 };
+      c.minutes = (c.minutes ?? 0) + e.duration_min;
+      m.set(e.customer_id, c);
+    }
+    return [...m.values()].sort((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0));
+  }, [allEntries]);
   const { data: projects } = useProjects();
   const [err, setErr] = useState("");
 
@@ -48,27 +46,28 @@ export default function Timesheet() {
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-4 text-xl font-semibold">Timesheet</h1>
         <div className="inline-flex overflow-hidden rounded-md border border-slate-300">
-          {(["week", "month", "custom"] as const).map((m) => (
-            <button key={m} className={`px-3 py-1.5 text-sm capitalize ${mode === m ? "bg-indigo-600 text-[#fff]" : "bg-white hover:bg-slate-100"}`} onClick={() => setMode(m)}>{m}</button>
+          {(["day", "week", "month", "custom"] as const).map((m) => (
+            <button key={m} className={`px-3 py-1.5 text-sm capitalize ${mode === m ? "bg-indigo-600 text-[#fff]" : "bg-white hover:bg-slate-100"}`} onClick={() => f.setMode(m)}>{m}</button>
           ))}
         </div>
-        <button className="btn" onClick={() => step(-1)}>←</button>
-        <button className="btn" onClick={goToday}>{mode === "month" ? "This month" : mode === "week" ? "This week" : "Reset"}</button>
-        <button className="btn" onClick={() => step(1)}>→</button>
+        <button className="btn" onClick={() => f.step(-1)}>←</button>
+        <button className="btn" onClick={f.goToday}>{mode === "month" ? "This month" : mode === "week" ? "This week" : mode === "day" ? "Today" : "Reset"}</button>
+        <button className="btn" onClick={() => f.step(1)}>→</button>
         {mode === "custom" ? (
           <>
-            <input className="input w-36" type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+            <input className="input w-36" type="date" value={f.customFrom} onChange={(e) => f.setCustom(e.target.value, f.customTo)} />
             <span className="text-slate-400">–</span>
-            <input className="input w-36" type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+            <input className="input w-36" type="date" value={f.customTo} onChange={(e) => f.setCustom(f.customFrom, e.target.value)} />
           </>
         ) : (
-          <span className="text-sm text-slate-600">{mode === "month" ? formatDate(from, { month: "long", year: "numeric" }) : `${formatDate(from)} – ${formatDate(to)}`}</span>
+          <span className="text-sm text-slate-600">{mode === "month" ? formatDate(from, { month: "long", year: "numeric" }) : mode === "day" ? formatDate(from, { weekday: "long", day: "numeric", month: "short" }) : `${formatDate(from)} – ${formatDate(to)}`}</span>
         )}
         <div className="ml-auto text-right text-sm">
           <span className="font-semibold">{formatDuration(totalMin)} h</span>
           {Object.entries(totals).map(([c, v]) => <span key={c} className="ml-3 text-slate-600">{money(v, c)}</span>)}
         </div>
       </div>
+      <CustomerChips items={chips} hidden={f.hidden} onToggle={f.toggleCustomer} onShowAll={f.showAll} />
       {!validRange && <p className="rounded bg-amber-50 p-2 text-sm text-amber-800">Choose a valid range (start before end, up to 400 days).</p>}
       {(error || err) && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error || err}</p>}
 
